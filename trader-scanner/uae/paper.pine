@@ -1,0 +1,59 @@
+//@version=6
+indicator("UAE | Paper only | 5m", overlay=true)
+approved = input.bool(false, "Current Sharia screen verified for this ticker")
+verified = input.string("", "Verified ticker including exchange")
+cash = input.float(5000, "Simulated AED per chart", minval=1)
+risk = input.float(25, "Risk AED", minval=1)
+dailyLimit = input.float(75, "Daily loss limit AED per chart", minval=1)
+fee = input.float(0.1575, "Total fee % each side", minval=0)/100
+slip = input.int(1, "Adverse ticks per side", minval=0)*syminfo.mintick
+if not (syminfo.prefix == "ADX" or syminfo.prefix == "DFM") or syminfo.currency != "AED" or timeframe.period != "5" or not chart.is_standard
+    runtime.error("Select ADX/DFM, AED, standard 5 minute candles")
+tz = "Asia/Dubai"
+clock = hour(time_close, tz)*60 + minute(time_close, tz)
+dayKey = year(time, tz)*10000+month(time, tz)*100+dayofmonth(time, tz)
+v = ta.vwap(hlc3)
+top = ta.highest(high[1], 6)
+floorPrice = ta.lowest(low[1], 3)
+volBase = ta.sma(volume[1],20)
+var float entry = na
+var float stop = na
+var float target = na
+var int qty = 0
+var float loss = 0
+var int count = 0
+notify(string event, float px, int shares, float sl, float tp, float pnl) =>
+    alert('{"symbol":"' + syminfo.prefix + ':' + syminfo.ticker + '","event":"' + event + '","time":' + str.tostring(time_close) + ',"price":' + str.tostring(px) + ',"qty":' + str.tostring(shares) + ',"stop":' + str.tostring(sl) + ',"target":' + str.tostring(tp) + ',"pnl":' + str.tostring(pnl, "#.##") + '}', alert.freq_once_per_bar_close)
+if barstate.isconfirmed
+    if dayKey != dayKey[1]
+        if qty > 0
+            notify("STALE", close, qty, stop, target, 0)
+        qty := 0
+        loss := 0
+        count := 0
+    if qty > 0
+        bool hit = low <= stop
+        bool win = high >= target
+        if hit or win or clock >= 880
+            fill = (hit ? math.min(open, stop) : win ? target : close) - slip
+            net = qty*(fill*(1-fee)-entry*(1+fee))
+            loss += math.max(0,-net)
+            notify("PAPER_EXIT",fill,qty,stop,target,net)
+            qty := 0
+    else if barstate.isrealtime and timenow - time_close <= 120000 and approved and verified == syminfo.prefix + ":" + syminfo.ticker and clock >= 635 and clock < 860 and count < 2 and close > top and close > v and volume > 1.5*volBase and volBase > 0
+        buy = close + slip
+        sl = floorPrice - syminfo.mintick
+        unitRisk = buy*(1+fee)-(sl-slip)*(1-fee)
+        n = math.floor(math.min(cash/(buy*(1+fee)),math.min(risk,dailyLimit-loss)/unitRisk))
+        if n > 0 and unitRisk > 0 and sl > slip
+            entry := buy
+            stop := sl
+            target := math.ceil(((buy*(1+fee)+2*unitRisk)/(1-fee)+slip)/syminfo.mintick)*syminfo.mintick
+            qty := n
+            count += 1
+            notify("PAPER_ENTRY",entry,qty,stop,target,0)
+plot(v,"VWAP",color.blue)
+plot(top,"Prior range",color.gray)
+plot(qty>0 ? stop : na,"Paper stop",color.orange,style=plot.style_linebr)
+plot(qty>0 ? target : na,"Paper target",color.purple,style=plot.style_linebr)
+plot(qty>0 ? entry : na,"Paper entry",color.yellow,style=plot.style_linebr)
