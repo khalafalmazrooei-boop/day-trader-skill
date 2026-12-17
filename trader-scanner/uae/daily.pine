@@ -1,0 +1,19 @@
+//@version=6
+indicator("UAE Daily", overlay=true)
+if not (timeframe.isdaily and timeframe.multiplier == 1 and chart.is_standard)
+    runtime.error("Use standard 1D candles")
+hi = ta.highest(high[1], 20)
+lo = ta.lowest(low[1], 20)
+avg = ta.sma(volume[1], 20)
+fast = ta.ema(close, 20)
+slow = ta.ema(close, 50)
+ready = barstate.isconfirmed and bar_index >= 50
+strong = not na(volume) and avg > 0 and volume >= 1.5 * avg
+up = ready and close > hi and fast > slow and strong
+down = ready and close < lo and fast < slow and strong
+plot(hi, "Resistance", color.red)
+plot(lo, "Support", color.green)
+plot(fast, "EMA20", color.blue)
+plot(slow, "EMA50", color.orange)
+plotshape(up, "Breakout", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(down, "Breakdown", shape.triangledown, location.abovebar, color.red, size=size.small)
